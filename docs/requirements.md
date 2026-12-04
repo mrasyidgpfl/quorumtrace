@@ -47,7 +47,7 @@ Ledger ordering shall reflect the order established by Quorumtrace, which may di
 **Example:** A user service and a payment service submit audit events concurrently. Quorumtrace commits them at sequence numbers 41 and 42, respectively. Both events retain their assigned positions regardless of subsequent submissions.
 
 
-### FR-03: Idempotent Event Submission
+### FR-03: Idempotent Event Submission / (safely retry an event submission)
 
 The system shall support idempotent audit event submissions, ensuring that repeated submissions of the same logical event do not create duplicate entries in the committed ledger.
 
@@ -70,3 +70,75 @@ Event identity uniqueness shall be deterministic and shall not depend solely on 
 Clients shall use the same event identity when retrying a submission and shall assign different event identities to distinct logical events.
 
 **Example:** A payment service submits a `PAYMENT_COMPLETED` event with event ID `evt-001`, which Quorumtrace commits at sequence number 43. A network failure prevents the acknowledgement from reaching the payment service. The service retries the submission using the same event ID and event information. Quorumtrace returns the original commitment information with sequence number 43 without appending a duplicate ledger entry.
+
+### FR-05: Historical Event Retrieval
+
+The system shall allow authorised clients to retrieve ordered collections of committed audit events from the ledger.
+
+The system shall:
+
+1. Support retrieval of committed events within a specified ledger sequence range.
+2. Support retrieval of the complete committed ledger history.
+3. Support filtering historical events by source and event type.
+4. Support bounded retrieval of historical events across multiple requests.
+5. Return events in ascending ledger sequence order while preserving their original contents and assigned sequence numbers.
+6. Establish and preserve a fixed upper sequence boundary throughout a historical retrieval operation.
+7. Ensure that events matching the requested retrieval criteria are neither omitted nor duplicated across successive batches.
+8. Restrict historical retrieval to records the requesting client is authorised to access.
+9. Ensure that historical retrieval does not modify the committed ledger.
+
+**Example:** An auditor initiates retrieval of a ledger containing 10,000 committed events. While retrieval is underway, another 500 events are committed. The original retrieval operation remains bounded by sequence number 10,000, allowing the auditor to retrieve the requested history consistently.
+
+### FR-04: Audit Event Retrieval
+
+The system shall allow authorised clients to retrieve individual committed audit events from the ledger.
+
+The system shall:
+
+1. Support event retrieval by the combination of source and event ID.
+2. Support event retrieval by ledger sequence number.
+3. Return the complete committed event information and its assigned ledger sequence number.
+4. Ensure that retrieval through either identification method returns the same committed record.
+5. Prevent uncommitted events from being exposed as committed records.
+6. Indicate when a requested event does not exist, without disclosing information to unauthorised clients.
+7. Ensure that event retrieval does not modify the committed ledger.
+
+**Example:** An authorised client retrieves an event using the source `payment-service` and event ID `evt-001`. The system returns the same committed record that would be returned when retrieving the event by its assigned sequence number 43.
+
+### FR-05: Historical Event Retrieval
+
+The system shall allow authorised clients to retrieve ordered collections of committed audit events from the ledger.
+
+The system shall:
+
+1. Support retrieval of committed events within a specified ledger sequence range.
+2. Support retrieval of the complete committed ledger history.
+3. Support filtering historical events by source and event type.
+4. Support bounded retrieval of historical events across multiple requests.
+5. Return events in ascending ledger sequence order while preserving their original contents and assigned sequence numbers.
+6. Establish and preserve a fixed upper sequence boundary throughout a historical retrieval operation.
+7. Ensure that events matching the requested retrieval criteria are neither omitted nor duplicated across successive batches.
+8. Restrict historical retrieval to records the requesting client is authorised to access.
+9. Ensure that historical retrieval does not modify the committed ledger.
+
+**Example:** An auditor initiates retrieval of a ledger containing 10,000 committed events. While retrieval is underway, another 500 events are committed. The original retrieval operation remains bounded by sequence number 10,000, allowing the auditor to retrieve the requested history consistently.
+
+### FR-06: Ledger Integrity Verification
+
+The system shall provide mechanisms for verifying the cryptographic integrity of committed audit events and their established ordering.
+
+The system shall:
+
+1. Maintain cryptographic integrity information associated with the committed ledger history.
+2. Support verification of the integrity of committed ledger history against a trusted integrity reference.
+3. Enable detection of unauthorised modifications, deletions, insertions, reordering, and truncation within the history covered by the trusted integrity reference.
+4. Identify the historical scope covered by an integrity verification operation.
+5. Report whether integrity verification has succeeded, failed, or could not be established.
+6. Prevent successful integrity verification from being reported when the required integrity information or trusted reference is unavailable.
+7. Ensure that integrity verification does not modify committed audit events or their established ordering.
+
+Successful integrity verification shall establish that the verified history is consistent with its trusted integrity reference. It shall not establish the truthfulness of the underlying activities reported by client applications.
+
+Integrity guarantees shall be subject to the defined threat model and cryptographic assumptions.
+
+**Example:** An attacker modifies the payload of a previously committed audit event directly in persistent storage. An integrity verification operation detects that the modified history is inconsistent with an established trusted integrity reference and reports verification failure.
