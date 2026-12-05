@@ -13,41 +13,77 @@ Each submitted event shall contain:
 - **Event type:** An application-defined classification of the recorded activity.
 - **Payload:** Event-specific information supplied by the client.
 
+Each submitted event may additionally contain:
+
+- **Occurrence timestamp:** A client-reported timestamp indicating when the underlying activity occurred.
+
+Each committed event shall additionally contain system-assigned metadata:
+
+- **Ledger sequence number:** A unique position within the committed ledger.
+- **Ledger-recorded timestamp:** A system-assigned timestamp indicating when the event was recorded by Quorumtrace.
+
 The system shall:
 
 1. Validate submitted events against required fields and input constraints.
 2. Accept application-defined event types without requiring predefined classifications.
 3. Reject malformed, incomplete, or unauthorised submissions without modifying the committed ledger.
-4. Preserve submitted event information once committed.
+4. Preserve submitted event field values and exact payload contents once committed.
 5. Ensure that clients are authorised to submit events under their declared source.
 6. Ensure that source identifiers are unique within the deployment and are never reassigned to a different originating application or service.
+7. Preserve client-reported occurrence timestamps without treating them as independently verified evidence of when the underlying activity occurred.
+8. Assign and preserve a ledger-recorded timestamp for each committed event.
+9. Ensure that repeated submissions of an already committed event do not alter its original system-assigned metadata.
 
 Quorumtrace shall not execute or independently validate the underlying business operations reported by client applications.
 
-**Example:** A user management service submits a `PERMISSION_CHANGED` event when an administrator modifies a user's role. Quorumtrace records the reported activity but does not perform the permission change.
+Neither the occurrence timestamp nor the ledger-recorded timestamp shall determine the authoritative ordering of committed events or constitute independently verified evidence of real-world time.
+
+Clients are responsible for ensuring that submitted event information is appropriate for immutable storage, including minimising sensitive and unnecessary personal information.
+
+Committed event information shall not be selectively modified, redacted, or erased through supported system interfaces. Corrections shall be represented by subsequent audit events rather than modifications to existing records.
+
+**Example:** A user management service submits a `PERMISSION_CHANGED` event when an administrator modifies a user's role. The payload may include the previous and updated permissions. The occurrence timestamp indicates when the change reportedly occurred, while the ledger-recorded timestamp indicates when Quorumtrace recorded the event. Quorumtrace preserves the reported activity but does not perform or independently validate the permission change.
 
 
 ### FR-02: Event Ordering and Commitment
 
 The system shall maintain a single, globally ordered sequence of committed audit events.
 
+An event shall be considered committed when its inclusion and position in the ledger have been irrevocably established within the supported failure model. Applying a committed event shall make its established contents and position part of the retrievable ledger state.
+
 The system shall:
 
-1. Assign each committed event a globally unique, strictly monotonically increasing ledger sequence number.
+1. Assign each committed event a globally unique, strictly monotonically increasing, and contiguous ledger sequence number, starting from 1.
 2. Establish a definitive order for events submitted concurrently by different clients.
-3. Preserve the sequence numbers, contents, and relative ordering of committed events.
-4. Return a successful acknowledgement only after an event has been committed, applied to the ledger, and made available for retrieval.
+3. Preserve the sequence numbers, contents, system-assigned metadata, and relative ordering of committed events throughout the lifetime of the ledger.
+4. Return a successful acknowledgement only after an event has been committed, applied to the ledger, and made available for retrieval in accordance with the defined read consistency guarantees.
 5. Include the source, event ID, and assigned sequence number in successful acknowledgements.
 6. Ensure that uncommitted events are never represented to clients as committed.
-7. Ensure that previously assigned sequence numbers are never reassigned to another event.
-8. Prevent sequence number exhaustion or overflow from violating uniqueness or ordering guarantees.
+7. Ensure that sequence numbers assigned to committed events are never reassigned to another event.
+8. Reject new event commitments if sequence number exhaustion would otherwise violate uniqueness or ordering guarantees.
+9. Ensure that rejected submissions, repeated submissions of already committed events, and internal system operations do not introduce gaps in the committed ledger sequence.
+10. Preserve committed events under failures covered by the defined durability guarantees.
+11. Distinguish successful commitment, definitive rejection, and indeterminate submission outcomes.
+12. Prevent definitive rejection from being reported when the commitment outcome of the corresponding submission attempt cannot be established.
+
+Submission outcomes shall have the following meanings:
+
+- **Successful commitment:** The submitted event has been committed and applied to the ledger, and its commitment information is available to the authorised client.
+- **Definitive rejection:** The corresponding submission attempt has not created and shall not subsequently create a new committed ledger entry.
+- **Indeterminate outcome:** The commitment outcome of the corresponding submission attempt cannot be established.
+
+A definitive rejection of a submission attempt shall not imply that an earlier attempt involving the same event identity was unsuccessful.
+
+The absence of a successful acknowledgement, including a timeout or communication failure, shall not imply that an event has failed to commit.
+
+Ledger sequence numbers shall represent positions within the committed audit ledger, independently of internal consensus or storage identifiers.
 
 Ledger ordering shall reflect the order established by Quorumtrace, which may differ from the chronological order of the underlying activities reported by client applications.
 
-**Example:** A user service and a payment service submit audit events concurrently. Quorumtrace commits them at sequence numbers 41 and 42, respectively. Both events retain their assigned positions regardless of subsequent submissions.
+**Example:** A user service and a payment service submit audit events concurrently. Quorumtrace commits them at sequence numbers 41 and 42, respectively. A subsequent rejected submission does not consume a ledger sequence number. The next distinct event successfully committed receives sequence number 43. If its acknowledgement is lost, the event remains committed despite the client being unable to determine the submission outcome.
 
 
-### FR-03: Idempotent Event Submission / (safely retry an event submission)
+### FR-03: Idempotent Event Submission
 
 The system shall support idempotent audit event submissions, ensuring that repeated submissions of the same logical event do not create duplicate entries in the committed ledger.
 
@@ -55,21 +91,33 @@ An event shall be uniquely identified within the ledger by the ordered pair cons
 
 Different sources may use identical event IDs without creating an identity conflict.
 
+Two submissions with the same event identity shall be considered identical when all client-submitted event fields have equal values, including the presence and value of optional fields, and their payloads contain identical byte sequences.
+
+System-assigned metadata, authentication credentials, and transport-specific information shall not participate in event information equivalence comparisons.
+
 The system shall:
 
 1. Ensure that no two committed ledger entries share the same combination of source and event ID.
-2. Allow clients to safely retry submissions following timeouts, communication failures, or unsuccessful acknowledgements.
-3. Return the original commitment information, including the source, event ID, and assigned sequence number, when an already committed event is resubmitted with identical event information.
+2. Allow clients to safely retry submissions following timeouts, communication failures, or indeterminate submission outcomes.
+3. Return the original commitment information, including the source, event ID, and assigned sequence number, when an already committed event is resubmitted with identical event information by an appropriately authorised client.
 4. Reject submissions that reuse an existing event identity with different event information without modifying the committed ledger.
 5. Preserve idempotency under concurrent submissions, leadership changes, and system recovery within the supported failure model.
 6. Allow distinct events with different identities to be committed even when their event types and payloads are identical.
-7. Ensure that committed event identities remain reserved throughout the lifetime of the ledger.
+7. Ensure that committed event identities remain reserved throughout the lifetime of the ledger, without expiration.
+8. Validate current authentication and authorisation for every submission attempt, including retries.
+9. Prevent unauthorised retries from disclosing the existence, contents, or commitment information of previously submitted events.
+10. Preserve the original committed event and its system-assigned metadata regardless of subsequent submission attempts or changes to client authorisation.
 
 Event identity uniqueness shall be deterministic and shall not depend solely on probabilistic collision resistance.
 
-Clients shall use the same event identity when retrying a submission and shall assign different event identities to distinct logical events.
+Clients shall use the same event identity and event information when retrying a submission and shall assign different event identities to distinct logical events.
 
-**Example:** A payment service submits a `PAYMENT_COMPLETED` event with event ID `evt-001`, which Quorumtrace commits at sequence number 43. A network failure prevents the acknowledgement from reaching the payment service. The service retries the submission using the same event ID and event information. Quorumtrace returns the original commitment information with sequence number 43 without appending a duplicate ledger entry.
+Quorumtrace shall not infer semantic equivalence between different application-defined payload representations.
+
+Idempotency shall not override authentication or authorisation requirements.
+
+**Example:** A payment service submits a `PAYMENT_COMPLETED` event with event ID `evt-001`, which Quorumtrace commits at sequence number 43. A network failure prevents the acknowledgement from reaching the payment service. The service retries the submission using the same event identity and event information. If the service remains appropriately authorised, Quorumtrace returns the original commitment information with sequence number 43 without appending a duplicate ledger entry.
+
 
 ### FR-04: Audit Event Retrieval
 
@@ -79,13 +127,27 @@ The system shall:
 
 1. Support event retrieval by the combination of source and event ID.
 2. Support event retrieval by ledger sequence number.
-3. Return the complete committed event information and its assigned ledger sequence number.
+3. Return the complete committed event information and its associated system-assigned metadata.
 4. Ensure that retrieval through either identification method returns the same committed record.
 5. Prevent uncommitted events from being exposed as committed records.
-6. Indicate when a requested event does not exist, without disclosing information to unauthorised clients.
+6. Return indistinguishable response semantics for nonexistent events and events the requesting client is not authorised to retrieve, without disclosing protected event information.
 7. Ensure that event retrieval does not modify the committed ledger.
+8. Provide linearizable individual event retrieval within the supported failure model.
+9. Ensure that a successful retrieval operation initiated after an event has been successfully acknowledged can retrieve that event, provided the requesting client is authorised to access it.
+10. Report retrieval unavailability rather than return a stale or incorrect result when the required consistency guarantee cannot be satisfied.
+11. Distinguish successful event retrieval from successful cryptographic integrity verification.
+12. Explicitly report known integrity violations affecting a requested record or its associated historical scope.
+13. Prevent records affected by known integrity violations from being presented as successfully retrieved, trustworthy committed records.
+14. Allow appropriately authorised investigators to examine suspect records for forensic purposes, provided their integrity status is explicitly communicated.
 
-**Example:** An authorised client retrieves an event using the source `payment-service` and event ID `evt-001`. The system returns the same committed record that would be returned when retrieving the event by its assigned sequence number 43.
+Successful event retrieval shall not, by itself, constitute successful cryptographic integrity verification.
+
+The absence of a known integrity violation shall not imply that the retrieved record has been independently verified.
+
+Temporary unavailability or inability to establish the existence of an event shall not be represented as definitive nonexistence.
+
+**Example:** An authorised client retrieves an event using the source `payment-service` and event ID `evt-001`. The system returns the same committed record that would be returned when retrieving the event by its assigned sequence number 43. A node that has not yet applied event 43 shall not incorrectly report that the event does not exist. If an integrity violation affecting the record is already known, the system shall explicitly report that condition.
+
 
 ### FR-05: Historical Event Retrieval
 
@@ -94,38 +156,87 @@ The system shall allow authorised clients to retrieve ordered collections of com
 The system shall:
 
 1. Support retrieval of committed events within a specified ledger sequence range.
-2. Support retrieval of the complete committed ledger history.
+2. Support retrieval of the complete committed ledger history for clients authorised to access the entire ledger.
 3. Support filtering historical events by source and event type.
 4. Support bounded retrieval of historical events across multiple requests.
-5. Return events in ascending ledger sequence order while preserving their original contents and assigned sequence numbers.
-6. Establish and preserve a fixed upper sequence boundary throughout a historical retrieval operation.
-7. Ensure that events matching the requested retrieval criteria are neither omitted nor duplicated across successive batches.
-8. Restrict historical retrieval to records the requesting client is authorised to access.
-9. Ensure that historical retrieval does not modify the committed ledger.
+5. Return events in ascending ledger sequence order while preserving their original contents and associated system-assigned metadata.
+6. Establish a fixed upper sequence boundary through a linearizable observation of the committed ledger when a historical retrieval operation begins.
+7. Preserve the established retrieval boundary and retrieval criteria throughout the historical retrieval operation, regardless of subsequent event commitments.
+8. Ensure that events matching the established retrieval criteria are neither omitted nor duplicated when advancing through successive batches, provided the operation completes successfully and its authorisation scope remains unchanged.
+9. Ensure that retrying a previously requested batch does not change its retrieval boundary or logical contents, provided the operation remains valid and authorised and the corresponding records remain retrievable.
+10. Restrict historical retrieval to records the requesting client is authorised to access.
+11. Revalidate authorisation for successive retrieval requests and terminate the retrieval operation if authorisation changes invalidate its established access scope.
+12. Distinguish complete historical retrieval from filtered or access-restricted retrieval without disclosing unauthorised event information.
+13. Ensure that historical retrieval does not modify the committed ledger.
+14. Report retrieval failure or unavailability rather than return incomplete or inconsistent results as successfully completed historical retrieval.
+15. Distinguish successful historical retrieval from successful cryptographic integrity verification.
+16. Explicitly report known integrity violations affecting the requested historical scope.
+17. Prevent historical retrieval affected by known integrity violations from being represented as successfully completed, trustworthy historical retrieval.
+18. Allow appropriately authorised investigators to examine suspect historical records for forensic purposes, provided their integrity status and any known limitations are explicitly communicated.
+19. Explicitly report when an interrupted historical retrieval operation can no longer be continued under its originally established retrieval conditions.
 
-**Example:** An auditor initiates retrieval of a ledger containing 10,000 committed events. While retrieval is underway, another 500 events are committed. The original retrieval operation remains bounded by sequence number 10,000, allowing the auditor to retrieve the requested history consistently.
+For explicitly bounded retrieval, the effective upper sequence boundary shall not exceed either the requested upper boundary or the committed ledger boundary established when the operation begins.
+
+The global committed ledger sequence shall remain contiguous. Filtered and access-restricted retrieval results may contain non-contiguous sequence numbers without implying that the underlying ledger contains gaps.
+
+Completeness guarantees for historical retrieval shall apply to the established retrieval criteria and authorisation scope. They shall not, by themselves, constitute cryptographic proof of filtered-result completeness.
+
+Successful historical retrieval shall not imply that the returned records have been independently verified.
+
+Historical retrieval shall not take precedence over current authorisation requirements.
+
+**Example:** An auditor initiates retrieval of a ledger containing 10,000 committed events. While retrieval is underway, another 500 events are committed. The original retrieval operation remains bounded by sequence number 10,000. If the auditor's access is revoked before retrieval completes, subsequent requests shall not disclose additional unauthorised records. If a known integrity violation affects the requested history, the system shall report that condition rather than silently present the affected history as trustworthy.
+
 
 ### FR-06: Ledger Integrity Verification
 
 The system shall provide mechanisms for verifying the cryptographic integrity of committed audit events and their established ordering.
 
+A trusted integrity reference is authenticated cryptographic evidence that binds a specific ledger identity and historical scope to an established commitment to that history, whose authenticity and integrity can be established under the applicable trust assumptions.
+
+The system shall distinguish between:
+
+- **Internal consistency verification:** Establishing whether stored history is consistent with its associated internal integrity information.
+- **Trusted-reference verification:** Establishing whether stored history is consistent with an authenticated trusted integrity reference.
+- **Independent verification:** Establishing whether stored history is consistent with trusted evidence without relying on the correctness or trustworthiness of the Quorumtrace infrastructure being verified.
+
 The system shall:
 
-1. Maintain cryptographic integrity information associated with the committed ledger history.
+1. Maintain cryptographic integrity information associated with the committed ledger history as new events are committed.
 2. Support verification of the integrity of committed ledger history against a trusted integrity reference.
 3. Enable detection of unauthorised modifications, deletions, insertions, reordering, and truncation within the history covered by the trusted integrity reference.
-4. Identify the historical scope covered by an integrity verification operation.
-5. Report whether integrity verification has succeeded, failed, or could not be established.
-6. Prevent successful integrity verification from being reported when the required integrity information or trusted reference is unavailable.
+4. Identify the ledger identity, historical scope, verification level, and integrity reference associated with a verification operation.
+5. Distinguish between successful, failed, and indeterminate integrity verification outcomes.
+6. Prevent successful verification from being reported when the information required for the requested verification level is unavailable or cannot be authenticated where authentication is required.
 7. Ensure that integrity verification does not modify committed audit events or their established ordering.
 8. Support on-demand and automated background verification of committed ledger history.
-9. Make detected integrity violations available to the security alerting and reporting capability.
+9. Ensure that automated background verification progressively covers committed ledger history, including records that are not routinely accessed.
+10. Make detected integrity violations and indeterminate verification outcomes available to the security alerting and reporting capability.
+11. Distinguish history covered by a trusted integrity reference from subsequently committed history not yet covered by that reference.
+12. Prevent internal consistency verification from being represented as independent verification.
+13. Prevent history outside the established scope of a trusted integrity reference from being represented as successfully verified against that reference.
+14. Establish and preserve a fixed historical scope throughout each verification operation, regardless of subsequent event commitments.
+15. Preserve the selected integrity reference throughout each verification operation when verification requires such a reference.
+16. Support integrity verification of individual committed events, contiguous historical sequence ranges, and complete committed ledger history within the scope supported by the applicable integrity evidence.
+17. Distinguish verification of individual event inclusion from verification of historical completeness and ordering.
+18. Prevent successful verification from being represented as proof of ledger freshness or completeness beyond the established scope of the applicable integrity reference.
+19. Make known integrity violations available to event retrieval and historical retrieval capabilities so that affected records are not silently presented as trustworthy.
 
-Successful integrity verification shall establish that the verified history is consistent with its trusted integrity reference. It shall not establish the truthfulness of the underlying activities reported by client applications.
+A successful integrity verification outcome shall indicate that the examined records satisfy the properties being verified against the applicable integrity evidence.
+
+A failed integrity verification outcome shall indicate that the examined history contradicts the applicable integrity evidence or demonstrably violates the integrity property being verified.
+
+An indeterminate integrity verification outcome shall indicate that insufficient data, integrity evidence, or trust information is available to establish the requested integrity property.
+
+Successful integrity verification shall not establish the truthfulness of the underlying activities reported by client applications.
+
+Verification of individual events or filtered collections shall not, by itself, establish the completeness of the underlying ledger history or the completeness of a filtered retrieval result.
+
+Independent verification guarantees shall depend on the availability and authenticity of trusted evidence outside the compromised trust boundary.
 
 Integrity guarantees shall be subject to the defined threat model and cryptographic assumptions.
 
-**Example:** An attacker modifies the payload of a previously committed audit event directly in persistent storage. An automated background verification operation detects that the modified history is inconsistent with an established trusted integrity reference and reports verification failure.
+**Example:** An auditor initiates verification of committed history covering sequence numbers 1 to 10,000 against an established trusted integrity reference. While verification is underway, another 500 events are committed. The verification scope and selected reference remain unchanged. If an attacker has modified a historical event within the established scope, verification detects the inconsistency and reports failure. Events outside the scope of the selected reference shall not be represented as independently verified against it.
 
 
 ### FR-07: Security Alerting and Reporting
@@ -135,15 +246,31 @@ The system shall provide security alerting and reporting capabilities to notify 
 The system shall:
 
 1. Automatically generate security notifications upon detecting ledger integrity violations.
-2. Report security-relevant failures, including unsuccessful or unavailable integrity verification operations.
+2. Report security-relevant failures, including failed or indeterminate integrity verification operations.
 3. Distinguish detected integrity violations from conditions in which integrity could not be established.
-4. Include the detection time, nature of the detected condition, affected historical scope, and relevant verification information, where available.
+4. Include the detection time, nature of the detected condition, affected ledger identity, affected historical scope, and relevant verification information, where available.
 5. Provide machine-readable security notifications to support integration with external monitoring and incident response systems.
 6. Restrict access to security reports and notifications to authorised recipients.
 7. Ensure that security alerting and reporting do not modify existing committed audit events or their established ordering.
+8. Durably preserve security notification records and pending delivery information within the supported failure model.
+9. Preserve undelivered notifications across system restarts and recoverable failures.
+10. Provide at-least-once delivery of durably recorded security notifications when the configured notification destination and necessary system components become available, subject to the supported failure model.
+11. Assign each security notification a stable, unique identifier to support identification and deduplication of repeated deliveries.
+12. Support grouping of repeated detections of the same security condition while preserving relevant information, including the initial detection time, most recent detection time, and occurrence count.
+13. Control notification generation and delivery rates without silently discarding distinct detected integrity violations.
+14. Report notification delivery failures and retain undelivered notifications for subsequent delivery within the supported failure model.
+15. Ensure that generation and delivery of integrity violation notifications do not depend exclusively on successful event commitment to the affected audit ledger.
+16. Prevent notifications from being represented as successfully delivered before receipt has been confirmed by the configured notification destination.
+17. Make security reports and relevant verification evidence available to authorised external systems for independent retention and incident investigation.
 
 Security notifications shall report detected conditions without attributing them to malicious activity unless sufficient evidence exists to support such attribution.
 
-Security alerting guarantees shall be subject to the defined threat model and system availability.
+Security notification delivery may occur more than once. Repeated deliveries of the same notification shall preserve its notification identity.
 
-**Example:** During automated background verification, Quorumtrace detects an inconsistency between committed ledger history and a trusted integrity reference. The system generates a security notification identifying the affected historical scope and verification failure, allowing an external monitoring system to alert authorised operators.
+Durable notification records shall survive failures within the supported failure model. Delivery shall require eventual availability of the notification destination and the system components necessary to complete delivery.
+
+Notification delivery confirmation shall not be interpreted as evidence that a human operator has reviewed or responded to the notification.
+
+Internal alerting mechanisms shall not be assumed trustworthy when the infrastructure responsible for detection, notification generation, or delivery has been compromised beyond the supported threat model.
+
+**Example:** During automated background verification, Quorumtrace detects an inconsistency between committed ledger history and a trusted integrity reference. The system durably records a security notification identifying the affected historical scope and verification failure. If the external monitoring system is temporarily unavailable, Quorumtrace retains the pending notification and retries delivery. Repeated detections of the same condition may be grouped without discarding the original detection information.
