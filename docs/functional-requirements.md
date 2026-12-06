@@ -399,3 +399,81 @@ Successful independent verification shall establish only the integrity propertie
 Independent historical verification shall remain subject to the defined threat model, cryptographic assumptions, trustworthiness of the external verifier, and availability of trustworthy historical evidence.
 
 **Example:** An authorised external auditor retrieves committed audit events 1 through 10,000, the corresponding cryptographic verification evidence, and an independently witnessed checkpoint covering those events. Using independently established trusted witness identities and verification material, the auditor verifies the authenticity, integrity, completeness, and ordering of the retrieved history without relying on a verification result supplied by Quorumtrace. The auditor may subsequently repeat the verification offline, even if Quorumtrace becomes unavailable or compromised.
+
+### FR-11: Authentication and Authorisation
+
+The system shall authenticate requesting principals and enforce authorisation across all protected system operations.
+
+A principal is an identifiable entity capable of interacting with Quorumtrace, including client applications, auditors, operators, administrators, and independent witnesses.
+
+The system shall:
+
+1. Authenticate principals before permitting access to protected system operations.
+2. Support independently scoped permissions for event submission, event retrieval, historical retrieval, verification evidence access, checkpoint witnessing, security reporting, and administrative operations.
+3. Ensure that principals can submit audit events only under sources they are authorised to represent.
+4. Prevent unauthorised access to event contents, metadata, receipts, verification evidence, and other protected system information.
+5. Support the provisioning, rotation, expiration, and revocation of authentication credentials.
+6. Support granting, modifying, and revoking principal permissions.
+7. Preserve principal and source identities independently of changes to authentication credentials and permissions.
+8. Enforce current authentication and authorisation requirements across all protected requests, including repeated submissions and subsequent historical retrieval requests.
+9. Prevent new event commitments when the necessary authorisation has been revoked before commitment, while preserving events committed before the revocation became effective.
+10. Prevent protected operations from proceeding when the required authentication or authorisation cannot be established.
+11. Record security-relevant administrative activities, including changes to principal identities, credentials, and permissions, without exposing secret credential material.
+12. Ensure that administrative privileges cannot override the immutability, ordering, or historical preservation guarantees of committed audit events through supported system interfaces.
+
+Changes to authentication credentials and authorisation permissions shall not modify previously committed audit events, their associated metadata, or their established identities.
+
+The system shall distinguish authentication failure, authorisation denial, and inability to establish authorisation, without disclosing protected information.
+
+Revocation of access shall not invalidate previously obtained cryptographic verification evidence or prevent independent verification of legitimately retained information.
+
+Authentication and authorisation guarantees shall be subject to the defined threat model and supported failure model.
+
+**Example:** A payment service is authorised to submit events under the source `payment-service` but not under `identity-service`. If the payment service attempts to submit an event under `identity-service`, Quorumtrace rejects the submission. If its credentials are subsequently compromised and revoked, further requests using those credentials shall not be authorised. Previously committed events, their assigned sequence numbers, and their cryptographic verification evidence remain unchanged.
+
+### FR-12: Historical Recovery (restore authentic committed ledger history)
+
+The system shall support the recovery of committed audit ledger history following replica failures, persistent storage corruption, infrastructure loss, and detected historical tampering, subject to the availability of sufficient trustworthy historical data and verification evidence.
+
+Historical recovery shall restore previously established ledger history rather than establish replacement history.
+
+The system shall:
+
+1. Support the recovery of committed audit events from surviving replicas and historical backups.
+2. Support the creation and retention of historical backups sufficient to facilitate recovery within the supported failure model.
+3. Preserve the original ledger identity, event identities, event contents, system-assigned metadata, sequence numbers, and established ordering throughout recovery.
+4. Verify recovered historical records against applicable trusted integrity references and other trustworthy recovery evidence.
+5. Support verification of recovered history against independently witnessed checkpoints and independently retained verification evidence.
+6. Identify missing, corrupted, inconsistent, and unverifiable historical records where sufficient evidence exists.
+7. Distinguish complete, partial, failed, and indeterminate historical recovery outcomes.
+8. Prevent incomplete or insufficiently verified historical data from being represented as successfully recovered complete ledger history.
+9. Preserve the uniqueness and reservation of previously committed event identities and sequence numbers throughout recovery.
+10. Prevent historical recovery from introducing fabricated events, reassigning committed sequence numbers, or establishing conflicting replacement history.
+11. Preserve the verifiability of previously issued receipts, historical commitments, and independent witness attestations, subject to the defined cryptographic assumptions.
+12. Restore the operational state necessary to preserve established commitment, ordering, idempotency, authentication, and authorisation guarantees.
+13. Prevent recovery from silently reinstating revoked credentials or superseded authorisation permissions.
+14. Restrict historical recovery operations to appropriately authorised principals.
+15. Make recovery failures, detected historical inconsistencies, and indeterminate recovery outcomes available to the security alerting and reporting capability.
+16. Allow appropriately authorised investigators to examine partially recovered or suspect historical records, provided their integrity status and recovery limitations are explicitly communicated.
+17. Prevent normal event commitment from resuming following ledger-wide recovery until the authenticity and completeness of previously committed history have been established, the necessary operational state has been restored, and conflicting commitments by superseded infrastructure have been prevented.
+
+Historical recovery outcomes shall have the following meanings:
+
+- **Complete recovery:** The previously committed ledger history has been restored, and its required authenticity, completeness, and ordering properties have been established.
+- **Partial recovery:** A portion of the previously committed ledger history has been authentically recovered, but complete historical recovery has not been achieved.
+- **Failed recovery:** The recovery operation has failed to restore the required authentic historical data.
+- **Indeterminate recovery:** Insufficient trustworthy historical data, verification evidence, or trust information is available to establish the required recovery properties.
+
+Historical recovery may replace or reconstruct physical storage representations and derived system state, provided that the original logical committed ledger history remains unchanged.
+
+A successfully verified historical prefix shall not, by itself, establish that the complete previously committed ledger history has been recovered.
+
+An independently witnessed checkpoint shall not, by itself, establish the absence of subsequently committed events beyond its historical boundary.
+
+Cryptographic commitments, event receipts, and witness attestations shall not be considered sufficient to reconstruct missing event contents without corresponding historical data.
+
+When previously committed history cannot be completely recovered, the system shall not silently truncate the ledger, reuse previously assigned sequence numbers, or establish replacement history under the original ledger identity.
+
+Historical recovery guarantees shall be subject to the defined failure model, threat model, cryptographic assumptions, and availability of trustworthy historical data and verification evidence.
+
+**Example:** Quorumtrace has committed 10,000 audit events before experiencing cluster-wide infrastructure loss. A surviving historical backup contains events 1 through 8,000, while an independently witnessed checkpoint establishes a historical commitment covering events 1 through 10,000. Quorumtrace restores the available historical records and evaluates them against the applicable verification evidence. If events 8,001 through 10,000 cannot be recovered, the system shall not represent the restored history as complete or resume event commitment from sequence number 8,001. Normal event commitment may resume only after the required historical and operational recovery conditions have been satisfied.
