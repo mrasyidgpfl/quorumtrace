@@ -66,9 +66,11 @@ The system shall:
 
 Submission outcomes shall have the following meanings:
 
-- **Successful commitment:** The submitted event has been committed and applied to the ledger, and its commitment information is available to the authorised client.
+- **Successful commitment:** The submitted event has been committed to the ledger, irrespective of the subsequent availability of its applied state, acknowledgement, or cryptographic receipt.
 - **Definitive rejection:** The corresponding submission attempt has not created and shall not subsequently create a new committed ledger entry.
 - **Indeterminate outcome:** The commitment outcome of the corresponding submission attempt cannot be established.
+
+The commitment outcome of an event shall be distinguished from its application status and the availability and delivery of its acknowledgement and cryptographic receipt. Failure to apply a committed event or generate or deliver its acknowledgement or receipt shall not invalidate or reverse its established commitment.
 
 A definitive rejection of a submission attempt shall not imply that an earlier attempt involving the same event identity was unsuccessful.
 
@@ -79,7 +81,6 @@ Ledger sequence numbers shall represent positions within the committed audit led
 Ledger ordering shall reflect the order established by Quorumtrace, which may differ from the chronological order of the underlying activities reported by client applications.
 
 **Example:** A user service and a payment service submit audit events concurrently. Quorumtrace commits them at sequence numbers 41 and 42, respectively. A subsequent rejected submission does not consume a ledger sequence number. The next distinct event successfully committed receives sequence number 43. If its acknowledgement is lost, the event remains committed despite the client being unable to determine the submission outcome.
-
 
 ### FR-03: Idempotent Event Submission (safely retry an event submission)
 
@@ -455,14 +456,18 @@ The system shall:
 14. Restrict historical recovery operations to appropriately authorised principals.
 15. Make recovery failures, detected historical inconsistencies, and indeterminate recovery outcomes available to the security alerting and reporting capability.
 16. Allow appropriately authorised investigators to examine partially recovered or suspect historical records, provided their integrity status and recovery limitations are explicitly communicated.
-17. Prevent normal event commitment from resuming following ledger-wide recovery until the authenticity and completeness of previously committed history have been established, the necessary operational state has been restored, and conflicting commitments by superseded infrastructure have been prevented.
+17. Prevent normal event commitment from resuming following ledger-wide recovery until the original committed ledger boundary has been reliably established, the authenticity and completeness of previously committed history have been verified, the necessary operational state has been restored, and conflicting commitments by superseded infrastructure have been prevented.
 
 Historical recovery outcomes shall have the following meanings:
 
-- **Complete recovery:** The previously committed ledger history has been restored, and its required authenticity, completeness, and ordering properties have been established.
-- **Partial recovery:** A portion of the previously committed ledger history has been authentically recovered, but complete historical recovery has not been achieved.
-- **Failed recovery:** The recovery operation has failed to restore the required authentic historical data.
-- **Indeterminate recovery:** Insufficient trustworthy historical data, verification evidence, or trust information is available to establish the required recovery properties.
+- **Complete recovery:** The complete previously committed ledger history has been restored, and its required authenticity, completeness, and ordering properties have been established.
+- **Partial recovery:** Some previously committed historical records have been authentically recovered, but the recovered history is demonstrably incomplete.
+- **Failed recovery:** The recovery operation has demonstrably failed to restore any authentic historical records from a non-empty historical scope requiring recovery.
+- **Indeterminate recovery:** Insufficient trustworthy historical data, verification evidence, or trust information is available to determine whether recovery satisfies the required historical recovery properties.
+
+An indeterminate recovery outcome may include successfully verified historical records. The system shall identify the successfully recovered historical scope and any established recovery limitations.
+
+Complete historical recovery shall not, by itself, imply that all conditions necessary for resuming normal event commitment have been satisfied.
 
 Historical recovery may replace or reconstruct physical storage representations and derived system state, provided that the original logical committed ledger history remains unchanged.
 
@@ -470,10 +475,14 @@ A successfully verified historical prefix shall not, by itself, establish that t
 
 An independently witnessed checkpoint shall not, by itself, establish the absence of subsequently committed events beyond its historical boundary.
 
+The system shall not infer the original committed ledger boundary solely from the highest surviving sequence number or the latest available independently witnessed checkpoint.
+
+Verification of a partially recovered historical scope shall require sufficient applicable integrity evidence. The existence of a trusted commitment covering a larger historical scope shall not, by itself, establish the authenticity of the recovered portion.
+
 Cryptographic commitments, event receipts, and witness attestations shall not be considered sufficient to reconstruct missing event contents without corresponding historical data.
 
 When previously committed history cannot be completely recovered, the system shall not silently truncate the ledger, reuse previously assigned sequence numbers, or establish replacement history under the original ledger identity.
 
 Historical recovery guarantees shall be subject to the defined failure model, threat model, cryptographic assumptions, and availability of trustworthy historical data and verification evidence.
 
-**Example:** Quorumtrace has committed 10,000 audit events before experiencing cluster-wide infrastructure loss. A surviving historical backup contains events 1 through 8,000, while an independently witnessed checkpoint establishes a historical commitment covering events 1 through 10,000. Quorumtrace restores the available historical records and evaluates them against the applicable verification evidence. If events 8,001 through 10,000 cannot be recovered, the system shall not represent the restored history as complete or resume event commitment from sequence number 8,001. Normal event commitment may resume only after the required historical and operational recovery conditions have been satisfied.
+**Example:** Quorumtrace has committed 10,000 audit events before experiencing cluster-wide infrastructure loss. A surviving historical backup contains events 1 through 8,000, while an independently witnessed checkpoint establishes a historical commitment covering events 1 through 10,000. Quorumtrace restores the available historical records and evaluates them against sufficient applicable verification evidence. If the authenticity of events 1 through 8,000 can be established but events 8,001 through 10,000 cannot be recovered, the system shall report partial historical recovery. It shall not represent the restored history as complete or resume event commitment from sequence number 8,001. Normal event commitment may resume only after the required historical and operational recovery conditions have been satisfied.
