@@ -99,13 +99,15 @@ The system shall:
 1. Ensure that no two committed ledger entries share the same combination of source and event ID.
 2. Allow clients to safely retry submissions following timeouts, communication failures, or indeterminate submission outcomes.
 3. Return the original commitment information, including the source, event ID, and assigned sequence number, when an already committed event is resubmitted with identical event information by an appropriately authorised client.
-4. Reject submissions that reuse an existing event identity with different event information without modifying the committed ledger.
+4. Reject submissions that reuse the identity of an already committed event with different event information without modifying the committed ledger.
 5. Preserve idempotency under concurrent submissions, leadership changes, and system recovery within the supported failure model.
 6. Allow distinct events with different identities to be committed even when their event types and payloads are identical.
 7. Ensure that committed event identities remain reserved throughout the lifetime of the ledger, without expiration.
 8. Validate current authentication and authorisation for every submission attempt, including retries.
 9. Prevent unauthorised retries from disclosing the existence, contents, or commitment information of previously submitted events.
 10. Preserve the original committed event and its system-assigned metadata regardless of subsequent submission attempts or changes to client authorisation.
+
+A definitively rejected submission shall not permanently reserve an event identity unless that identity has been committed through another submission.
 
 Event identity uniqueness shall be deterministic and shall not depend solely on probabilistic collision resistance.
 
@@ -132,10 +134,10 @@ The system shall:
 6. Return indistinguishable response semantics for nonexistent events and events the requesting client is not authorised to retrieve, without disclosing protected event information.
 7. Ensure that event retrieval does not modify the committed ledger.
 8. Provide linearizable individual event retrieval within the supported failure model.
-9. Ensure that a successful retrieval operation initiated after an event has been successfully acknowledged can retrieve that event, provided the requesting client is authorised to access it.
+9. Ensure that a retrieval request identifying a previously acknowledged event, initiated after its successful acknowledgement, returns the committed event or reports an applicable retrieval failure or unavailability, rather than definitive nonexistence, provided the requesting client remains authorised to access the event.
 10. Report retrieval unavailability rather than return a stale or incorrect result when the required consistency guarantee cannot be satisfied.
 11. Distinguish successful event retrieval from successful cryptographic integrity verification.
-12. Explicitly report known integrity violations affecting a requested record or its associated historical scope.
+12. Explicitly report known integrity violations affecting a requested record or its associated historical scope, subject to the requesting client's authorisation to access the corresponding integrity information.
 13. Prevent records affected by known integrity violations from being presented as successfully retrieved, trustworthy committed records.
 14. Allow appropriately authorised investigators to examine suspect records for forensic purposes, provided their integrity status is explicitly communicated.
 
@@ -160,7 +162,7 @@ The system shall:
 4. Support bounded retrieval of historical events across multiple requests.
 5. Return events in ascending ledger sequence order while preserving their original contents and associated system-assigned metadata.
 6. Establish a fixed upper sequence boundary through a linearizable observation of the committed ledger when a historical retrieval operation begins.
-7. Preserve the established retrieval boundary and retrieval criteria throughout the historical retrieval operation, regardless of subsequent event commitments.
+7. Establish the authorisation scope when a historical retrieval operation begins and preserve the established retrieval boundary, retrieval criteria, and authorisation scope throughout the operation. Subsequent event commitments and permission grants shall not expand the established retrieval scope.
 8. Ensure that events matching the established retrieval criteria are neither omitted nor duplicated when advancing through successive batches, provided the operation completes successfully and its authorisation scope remains unchanged.
 9. Ensure that retrying a previously requested batch does not change its retrieval boundary or logical contents, provided the operation remains valid and authorised and the corresponding records remain retrievable.
 10. Restrict historical retrieval to records the requesting client is authorised to access.
@@ -169,7 +171,7 @@ The system shall:
 13. Ensure that historical retrieval does not modify the committed ledger.
 14. Report retrieval failure or unavailability rather than return incomplete or inconsistent results as successfully completed historical retrieval.
 15. Distinguish successful historical retrieval from successful cryptographic integrity verification.
-16. Explicitly report known integrity violations affecting the requested historical scope.
+16. Explicitly report known integrity violations affecting the requested historical scope, subject to the requesting client's authorisation to access the corresponding integrity information.
 17. Prevent historical retrieval affected by known integrity violations from being represented as successfully completed, trustworthy historical retrieval.
 18. Allow appropriately authorised investigators to examine suspect historical records for forensic purposes, provided their integrity status and any known limitations are explicitly communicated.
 19. Explicitly report when an interrupted historical retrieval operation can no longer be continued under its originally established retrieval conditions.
