@@ -188,7 +188,6 @@ Historical retrieval shall not take precedence over current authorisation requir
 
 **Example:** An auditor initiates retrieval of a ledger containing 10,000 committed events. While retrieval is underway, another 500 events are committed. The original retrieval operation remains bounded by sequence number 10,000. If the auditor's access is revoked before retrieval completes, subsequent requests shall not disclose additional unauthorised records. If a known integrity violation affects the requested history, the system shall report that condition rather than silently present the affected history as trustworthy.
 
-
 ### FR-06: Ledger Integrity Verification (detect tampering)
 
 The system shall provide mechanisms for verifying the cryptographic integrity of committed audit events and their established ordering.
@@ -201,33 +200,41 @@ The system shall distinguish between:
 - **Trusted-reference verification:** Establishing whether stored history is consistent with an authenticated trusted integrity reference.
 - **Independent verification:** Establishing whether stored history is consistent with trusted evidence without relying on the correctness or trustworthiness of the Quorumtrace infrastructure being verified.
 
+These verification categories are not mutually exclusive. Internal consistency and trusted-reference verification describe the basis of verification, while independent verification describes the trust relationship between the verifier and the infrastructure being examined.
+
 The system shall:
 
 1. Maintain cryptographic integrity information associated with the committed ledger history as new events are committed.
 2. Support verification of the integrity of committed ledger history against a trusted integrity reference.
 3. Enable detection of unauthorised modifications, deletions, insertions, reordering, and truncation within the history covered by the trusted integrity reference.
-4. Identify the ledger identity, historical scope, verification level, and integrity reference associated with a verification operation.
+4. Identify the ledger identity, historical scope, integrity properties, verification categories, applicable integrity references, and trust assumptions associated with a verification operation.
 5. Distinguish between successful, failed, and indeterminate integrity verification outcomes.
-6. Prevent successful verification from being reported when the information required for the requested verification level is unavailable or cannot be authenticated where authentication is required.
+6. Prevent successful verification from being reported when the information required to establish the requested integrity properties is unavailable or cannot be authenticated where authentication is required.
 7. Ensure that integrity verification does not modify committed audit events or their established ordering.
 8. Support on-demand and automated background verification of committed ledger history.
 9. Ensure that automated background verification progressively covers committed ledger history, including records that are not routinely accessed.
 10. Make detected integrity violations and indeterminate verification outcomes available to the security alerting and reporting capability.
 11. Distinguish history covered by a trusted integrity reference from subsequently committed history not yet covered by that reference.
-12. Prevent internal consistency verification from being represented as independent verification.
+12. Prevent internal consistency verification alone from being represented as independent verification of historical integrity.
 13. Prevent history outside the established scope of a trusted integrity reference from being represented as successfully verified against that reference.
 14. Establish and preserve a fixed historical scope throughout each verification operation, regardless of subsequent event commitments.
-15. Preserve the selected integrity reference throughout each verification operation when verification requires such a reference.
+15. Preserve the selected integrity references throughout each verification operation when verification requires such references.
 16. Support integrity verification of individual committed events, contiguous historical sequence ranges, and complete committed ledger history within the scope supported by the applicable integrity evidence.
 17. Distinguish verification of individual event inclusion from verification of historical completeness and ordering.
 18. Prevent successful verification from being represented as proof of ledger freshness or completeness beyond the established scope of the applicable integrity reference.
 19. Make known integrity violations available to event retrieval and historical retrieval capabilities so that affected records are not silently presented as trustworthy.
+
+A detected integrity violation shall not be considered resolved until the affected integrity properties have been successfully re-established within the affected historical scope using sufficient applicable verification evidence and trust assumptions. Resolution of an integrity violation shall not invalidate the historical record of its detection.
 
 A successful integrity verification outcome shall indicate that the examined records satisfy the properties being verified against the applicable integrity evidence.
 
 A failed integrity verification outcome shall indicate that the examined history contradicts the applicable integrity evidence or demonstrably violates the integrity property being verified.
 
 An indeterminate integrity verification outcome shall indicate that insufficient data, integrity evidence, or trust information is available to establish the requested integrity property.
+
+When a verification operation evaluates multiple integrity properties or historical scopes, the system shall report the outcome associated with each requested property and scope.
+
+Overall verification shall be reported as successful only when all requested integrity properties have been established within their requested historical scopes, failed when at least one requested integrity property has demonstrably failed, and indeterminate when no requested property has demonstrably failed but at least one remains unestablished.
 
 Successful integrity verification shall not establish the truthfulness of the underlying activities reported by client applications.
 
@@ -268,6 +275,8 @@ Security notifications shall report detected conditions without attributing them
 
 Security notification delivery may occur more than once. Repeated deliveries of the same notification shall preserve its notification identity.
 
+Updates to previously reported security conditions shall be distinguishable from repeated deliveries of unchanged notification information.
+
 Durable notification records shall survive failures within the supported failure model. Delivery shall require eventual availability of the notification destination and the system components necessary to complete delivery.
 
 Notification delivery confirmation shall not be interpreted as evidence that a human operator has reviewed or responded to the notification.
@@ -305,7 +314,7 @@ The system shall:
 12. Allow authorised clients to obtain updated verification evidence as subsequent trusted integrity references become available, without modifying the original committed event.
 13. Explicitly identify the integrity properties and historical scope supported by the supplied verification evidence.
 14. Report unavailable or insufficient verification evidence without representing the corresponding integrity properties as established.
-15. Restrict receipt generation, retrieval, and verification evidence disclosure according to applicable authentication and authorisation requirements.
+15. Restrict receipt generation, retrieval, and verification evidence disclosure according to applicable authentication and authorisation requirements. Authorisation to submit an event shall include authorisation to receive its corresponding commitment receipt as part of a successful acknowledgement, including upon an identical authorised retry, without requiring separate historical receipt retrieval permissions.
 16. Provide the public verification material necessary to authenticate receipts and verification evidence without exposing private cryptographic key material.
 17. Preserve the verifiability of previously issued receipts and historical verification evidence across supported cryptographic key rotations and algorithm migrations, subject to the defined cryptographic assumptions.
 18. Make detected inconsistencies involving receipts and verification evidence available to the security alerting and reporting capability.
@@ -318,6 +327,8 @@ If an event has been committed but its receipt cannot be generated or returned, 
 An authenticated commitment receipt shall establish that Quorumtrace has made a cryptographically authenticated assertion concerning the commitment of an event. It shall not, by itself, establish independently witnessed inclusion or the consistency of the complete ledger history.
 
 Verification of individual event inclusion shall not, by itself, establish the completeness of a filtered or access-restricted retrieval result.
+
+Preservation of historical verifiability shall not imply continued trust in compromised cryptographic keys or mechanisms. Successful cryptographic validation alone shall not establish authenticity when the applicable trust assumptions no longer hold. Historical verification shall explicitly communicate limitations arising from known cryptographic compromises.
 
 Receipt and verification evidence guarantees shall be subject to the defined threat model, cryptographic assumptions, and availability of trusted verification material.
 
