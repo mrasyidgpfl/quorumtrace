@@ -371,6 +371,12 @@ The system shall:
 
 Independent witnesses shall operate within trust domains that are sufficiently independent of Quorumtrace according to the defined threat model. Separate processes or physical infrastructure alone shall not establish administrative or cryptographic independence.
 
+Witness acceptance policies shall prevent conflicting historical commitments for the same ledger from independently satisfying the applicable acceptance policy within the defined threat model. Policies that cannot provide this guarantee shall not be used to establish independently witnessed status.
+
+Changes to witness identities, cryptographic credentials, or witness acceptance policies, where supported, shall preserve continuity with previously established independently witnessed historical commitments. Such changes shall not permit conflicting historical commitments to satisfy successive witness acceptance policies within the defined threat model.
+
+Initial checkpoint acceptance shall be distinguished from verification of continuity with previously established historical commitments. Acceptance of an initial checkpoint shall not, by itself, establish consistency with earlier historical commitments for which sufficient trusted verification evidence is unavailable.
+
 An independently witnessed checkpoint shall establish cryptographic evidence of committed ledger history within its historical boundary. It shall not establish the integrity, completeness, or freshness of subsequently committed history.
 
 Independent checkpoint witnessing shall not establish the truthfulness or legitimacy of the underlying business activities represented by committed audit events.
@@ -394,10 +400,10 @@ The system shall:
 3. Support independent verification of receipt authenticity, event inclusion, historical integrity, completeness, ordering, and append-only consistency.
 4. Support authentication of independently witnessed checkpoints and their associated witness attestations against independently established trusted witness identities and verification material.
 5. Enable external verifiers to evaluate witness attestations against independently established witness acceptance policies.
-6. Ensure that independent verification does not rely exclusively on trust material or verification policies supplied by the Quorumtrace infrastructure being examined.
+6. Require the trust anchors and verification policies necessary for independent verification to be established independently of the Quorumtrace infrastructure being examined. Verification material and policy information obtained through that infrastructure shall not be trusted unless their authenticity, authority, and applicability can be established using independently trusted information.
 7. Support offline verification when the necessary historical records, cryptographic evidence, and trusted verification material are available.
 8. Distinguish successful, failed, and indeterminate independent verification outcomes.
-9. Identify the ledger identity, historical scope, integrity properties, trusted integrity reference, and witness acceptance policy associated with each verification result.
+9. Identify the ledger identity, requested and verified historical scopes, integrity properties, applicable trusted integrity references, witness acceptance policies, and trust assumptions associated with each verification result.
 10. Prevent successful verification from being reported when the evidence necessary to establish the requested integrity properties is unavailable, insufficient, or cannot be authenticated.
 11. Support machine-readable verification results for integration with external auditing, monitoring, and incident response systems.
 12. Restrict retrieval of historical records and verification evidence according to applicable authentication and authorisation requirements.
@@ -406,9 +412,13 @@ The system shall:
 
 Independent verification shall not require communication with Quorumtrace once the necessary records, evidence, and trusted verification material have been obtained.
 
+Offline verification shall not establish the current validity of cryptographic credentials or verification policies beyond the scope supported by the available trusted evidence. Verification results shall communicate limitations arising from unavailable or outdated trust information where such limitations affect the requested integrity properties.
+
 Authorisation shall govern access to historical records and verification evidence. Verification of independently retained information shall not require subsequent authorisation from Quorumtrace.
 
 Successful independent verification shall establish only the integrity properties supported by the applicable evidence. It shall not establish the freshness or completeness of ledger history beyond the verified historical scope, the completeness of filtered retrieval results based solely on individual inclusion evidence, or the truthfulness of the underlying business activities.
+
+Independent verification shall not report successful verification of a requested historical scope or integrity property solely on the basis of successful verification of a narrower historical scope, a different integrity property, or a different ledger. Verification results shall distinguish established integrity properties and historical scopes from those that remain unestablished.
 
 Independent historical verification shall remain subject to the defined threat model, cryptographic assumptions, trustworthiness of the external verifier, and availability of trustworthy historical evidence.
 
@@ -429,13 +439,15 @@ The system shall:
 5. Support the provisioning, rotation, expiration, and revocation of authentication credentials.
 6. Support granting, modifying, and revoking principal permissions.
 7. Preserve principal and source identities independently of changes to authentication credentials and permissions.
-8. Enforce current authentication and authorisation requirements across all protected requests, including repeated submissions and subsequent historical retrieval requests.
-9. Prevent new event commitments when the necessary authorisation has been revoked before commitment, while preserving events committed before the revocation became effective.
+8. Enforce current authentication and authorisation requirements across all protected requests, including repeated submissions and subsequent historical retrieval requests. Prevent outdated authentication or authorisation information from permitting protected operations when its continued validity cannot be established.
+9. Prevent new event commitments when the necessary authentication credentials or authorisation permissions have become invalid, expired, or revoked before commitment, while preserving events committed before such changes became effective.
 10. Prevent protected operations from proceeding when the required authentication or authorisation cannot be established.
 11. Record security-relevant administrative activities, including changes to principal identities, credentials, and permissions, without exposing secret credential material.
 12. Ensure that administrative privileges cannot override the immutability, ordering, or historical preservation guarantees of committed audit events through supported system interfaces.
 
 Changes to authentication credentials and authorisation permissions shall not modify previously committed audit events, their associated metadata, or their established identities.
+
+The effective ordering of authentication and authorisation changes relative to event commitments shall be unambiguous. The system shall not represent a revocation as effective unless the corresponding access restrictions can be enforced within the supported failure model.
 
 The system shall distinguish authentication failure, authorisation denial, and inability to establish authorisation, without disclosing protected information.
 
